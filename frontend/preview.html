@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WebGIS 台风预报系统 - 预览</title>
+  <script src="https://webapi.amap.com/maps?v=2.0&key=YOUR_AMAP_KEY"></script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif; height: 100vh; display: flex; flex-direction: column; background: #0d1b2a; color: #e0e1dd; }
+
+    /* 顶栏 */
+    .header { background: linear-gradient(135deg, #1b263b 0%, #415a77 100%); padding: 0 24px; height: 52px; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 2px 12px rgba(0,0,0,0.5); flex-shrink: 0; }
+    .header h1 { font-size: 18px; font-weight: 600; color: #fff; display: flex; align-items: center; gap: 8px; }
+    .header h1 span.typhoon-icon { font-size: 22px; }
+    .nav-tabs { display: flex; gap: 4px; }
+    .nav-tab { padding: 8px 20px; border-radius: 6px 6px 0 0; cursor: pointer; font-size: 14px; transition: all 0.2s; border: none; background: transparent; color: #8d99ae; }
+    .nav-tab:hover { color: #fff; background: rgba(255,255,255,0.08); }
+    .nav-tab.active { color: #fff; background: #0d1b2a; }
+    .active-badge { background: #ef233c; color: #fff; padding: 2px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; }
+
+    /* 主内容 */
+    .main { flex: 1; display: flex; overflow: hidden; }
+
+    /* 左侧面板 */
+    .side-panel { width: 320px; background: #1b263b; border-right: 1px solid #2b3a4e; display: flex; flex-direction: column; overflow: hidden; }
+    .panel-header { padding: 12px 16px; font-weight: 600; font-size: 14px; border-bottom: 1px solid #2b3a4e; display: flex; justify-content: space-between; align-items: center; }
+    .panel-header select { background: #0d1b2a; color: #e0e1dd; border: 1px solid #415a77; border-radius: 4px; padding: 4px 8px; font-size: 12px; }
+    .typhoon-item { padding: 10px 16px; border-bottom: 1px solid rgba(43,58,78,0.5); cursor: pointer; transition: background 0.15s; }
+    .typhoon-item:hover { background: rgba(65,90,119,0.3); }
+    .typhoon-item.selected { background: rgba(65,90,119,0.5); border-left: 3px solid #4cc9f0; }
+    .typhoon-item .name { font-weight: 600; font-size: 14px; }
+    .typhoon-item .meta { font-size: 12px; color: #8d99ae; margin-top: 4px; display: flex; gap: 12px; }
+    .typhoon-item .badge { font-size: 11px; padding: 1px 6px; border-radius: 3px; font-weight: 600; }
+    .badge-active { background: #ef233c; color: #fff; }
+    .badge-ended { background: #415a77; color: #8d99ae; }
+
+    /* 地图区域 */
+    .map-area { flex: 1; position: relative; }
+    #map-container { width: 100%; height: 100%; background: #0d1b2a; }
+
+    /* 无地图时的替代显示 */
+    .map-fallback { width: 100%; height: 100%; position: relative; overflow: hidden; }
+    .map-canvas { width: 100%; height: 100%; }
+    .map-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+
+    /* 图例 */
+    .legend { position: absolute; bottom: 24px; left: 24px; background: rgba(27,38,59,0.95); padding: 14px; border-radius: 8px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.4); pointer-events: auto; }
+    .legend-title { font-weight: 600; margin-bottom: 8px; font-size: 13px; }
+    .legend-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+    .legend-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+
+    /* 台风信息弹窗 */
+    .info-card { position: absolute; top: 16px; right: 340px; width: 280px; background: rgba(27,38,59,0.95); border-radius: 8px; padding: 16px; box-shadow: 0 4px 16px rgba(0,0,0,0.4); pointer-events: auto; }
+    .info-card h3 { margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+    .info-row { display: flex; justify-content: space-between; padding: 4px 0; font-size: 13px; }
+    .info-row span:first-child { color: #8d99ae; }
+
+    /* 右侧详情面板 */
+    .detail-panel { width: 320px; background: #1b263b; border-left: 1px solid #2b3a4e; display: flex; flex-direction: column; overflow-y: auto; }
+    .detail-header { padding: 12px 16px; font-weight: 600; font-size: 14px; border-bottom: 1px solid #2b3a4e; }
+    .detail-section { padding: 12px 16px; border-bottom: 1px solid rgba(43,58,78,0.5); }
+    .detail-section h4 { font-size: 13px; color: #4cc9f0; margin-bottom: 8px; }
+
+    /* 动画控制 */
+    .anim-controls { display: flex; align-items: center; gap: 8px; padding: 12px 16px; }
+    .anim-controls button { background: #415a77; border: none; color: #fff; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 13px; }
+    .anim-controls button:hover { background: #4cc9f0; color: #0d1b2a; }
+    .anim-controls button.active { background: #4cc9f0; color: #0d1b2a; }
+    .anim-progress { flex: 1; }
+
+    /* 路径点表格 */
+    .point-table { width: 100%; font-size: 12px; }
+    .point-table th { text-align: left; padding: 6px 4px; color: #8d99ae; border-bottom: 1px solid #2b3a4e; }
+    .point-table td { padding: 5px 4px; border-bottom: 1px solid rgba(43,58,78,0.3); }
+    .point-table tr:hover { background: rgba(65,90,119,0.3); }
+
+    /* 预报机构选择 */
+    .org-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px; }
+    .org-filter { display: flex; align-items: center; gap: 4px; font-size: 12px; cursor: pointer; padding: 4px 8px; border-radius: 4px; border: 1px solid #415a77; transition: all 0.15s; }
+    .org-filter:hover { border-color: #4cc9f0; }
+    .org-filter.active { border-color: #4cc9f0; background: rgba(76,201,240,0.1); }
+    .org-dot { width: 8px; height: 8px; border-radius: 50%; }
+
+    /* 风速气压图 */
+    .chart-container { width: 100%; height: 220px; }
+
+    /* 空状态 */
+    .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: #8d99ae; }
+    .empty-state .icon { font-size: 48px; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+
+<!-- 顶栏 -->
+<div class="header">
+  <h1><span class="typhoon-icon">🌀</span> WebGIS 台风预报系统</h1>
+  <div class="nav-tabs">
+    <button class="nav-tab active" onclick="switchTab('realtime')">实时监控</button>
+    <button class="nav-tab" onclick="switchTab('history')">历史查询</button>
+    <button class="nav-tab" onclick="switchTab('analysis')">深度分析</button>
+    <button class="nav-tab" onclick="switchTab('compare')">预报对比</button>
+  </div>
+  <span class="active-badge" id="active-badge">1 个活跃台风</span>
+</div>
+
+<!-- 主内容 -->
+<div class="main">
+  <!-- 左侧：台风列表 -->
+  <div class="side-panel">
+    <div class="panel-header">
+      <span>台风列表</span>
+      <select id="year-select" onchange="filterByYear(this.value)">
+        <option value="">全部年份</option>
+      </select>
+    </div>
+    <div id="typhoon-list" style="overflow-y: auto; flex:1;"></div>
+  </div>
+
+  <!-- 中间：地图 -->
+  <div class="map-area">
+    <div class="map-fallback">
+      <canvas id="map-canvas" class="map-canvas"></canvas>
+    </div>
+    <div class="legend" id="legend-panel"></div>
+    <div class="info-card" id="info-card" style="display:none;"></div>
+  </div>
+
+  <!-- 右侧：详情 -->
+  <div class="detail-panel" id="detail-panel">
+    <div class="empty-state">
+      <div class="icon">🎯</div>
+      <div>选择一个台风查看详情</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// 模拟数据（与 mock_data.json 同结构）
+// ============================================================
+const MOCK_DATA = {"typhoons":[{"info":{"tfbh":"202401","name":"艾云尼","name_en":"EWINIAR","year":2024,"is_active":false,"start_time":"2024-07-15T00:00:00","end_time":"2024-07-21T00:00:00","min_pressure":960,"max_wind_speed":42,"landfall_count":1},"live_points":[{"lon":139.81,"lat":10.38,"wind_speed":14,"wind_grade":4,"pressure":1011.6,"move_speed":19.9,"move_dir":"西北西","strong":"TD","circle7":"{\"ne\":60,\"se\":44,\"sw\":38,\"nw\":48}","pass_time":"2024-07-15T00:00:00"},{"lon":138.54,"lat":10.91,"wind_speed":18.5,"wind_grade":6,"pressure":1005.2,"move_speed":20.1,"move_dir":"西北","strong":"TS","circle7":"{\"ne\":75,\"se\":55,\"sw\":42,\"nw\":60}","pass_time":"2024-07-15T06:00:00"},{"lon":137.2,"lat":11.5,"wind_speed":23,"wind_grade":7,"pressure":998.5,"move_speed":20.5,"move_dir":"西北","strong":"TS","circle7":"{\"ne\":90,\"se\":68,\"sw\":50,\"nw\":72}","pass_time":"2024-07-15T12:00:00"},{"lon":135.85,"lat":12.1,"wind_speed":28,"wind_grade":9,"pressure":990.1,"move_speed":21,"move_dir":"西北","strong":"STS","circle7":"{\"ne\":110,\"se\":82,\"sw\":58,\"nw\":88}","pass_time":"2024-07-15T18:00:00"},{"lon":134.5,"lat":12.72,"wind_speed":33,"wind_grade":11,"pressure":980.3,"move_speed":21.3,"move_dir":"西北","strong":"TY","circle7":"{\"ne\":130,\"se\":95,\"sw\":68,\"nw\":105}","pass_time":"2024-07-16T00:00:00"},{"lon":133.1,"lat":13.4,"wind_speed":38,"wind_grade":12,"pressure":972.5,"move_speed":21.8,"move_dir":"西北","strong":"TY","circle7":"{\"ne\":150,\"se\":112,\"sw\":80,\"nw\":120}","pass_time":"2024-07-16T06:00:00"},{"lon":131.7,"lat":14.1,"wind_speed":42,"wind_grade":13,"pressure":960,"move_speed":22.2,"move_dir":"西北","strong":"STY","circle7":"{\"ne\":170,\"se\":128,\"sw\":92,\"nw\":136}","circle10":"{\"ne\":80,\"se\":60,\"sw\":40,\"nw\":64}","pass_time":"2024-07-16T12:00:00"},{"lon":130.2,"lat":14.85,"wind_speed":40,"wind_grade":13,"pressure":965,"move_speed":22.5,"move_dir":"西北","strong":"STY","circle7":"{\"ne\":165,\"se\":125,\"sw\":90,\"nw\":132}","circle10":"{\"ne\":78,\"se\":58,\"sw\":38,\"nw\":62}","pass_time":"2024-07-16T18:00:00"},{"lon":128.7,"lat":15.6,"wind_speed":38,"wind_grade":12,"pressure":970,"move_speed":22.8,"move_dir":"西北北","strong":"TY","circle7":"{\"ne\":155,\"se\":118,\"sw\":85,\"nw\":125}","circle10":"{\"ne\":72,\"se\":55,\"sw\":35,\"nw\":58}","pass_time":"2024-07-17T00:00:00"},{"lon":127.2,"lat":16.4,"wind_speed":35,"wind_grade":11,"pressure":976,"move_speed":23,"move_dir":"西北北","strong":"TY","circle7":"{\"ne\":140,\"se\":105,\"sw\":76,\"nw\":112}","pass_time":"2024-07-17T06:00:00"},{"lon":125.6,"lat":17.2,"wind_speed":32,"wind_grade":10,"pressure":982,"move_speed":23.2,"move_dir":"北","strong":"STS","circle7":"{\"ne\":125,\"se\":95,\"sw\":68,\"nw\":100}","pass_time":"2024-07-17T12:00:00"},{"lon":124.1,"lat":18.1,"wind_speed":29,"wind_grade":9,"pressure":988,"move_speed":22.5,"move_dir":"北","strong":"STS","circle7":"{\"ne\":110,\"se\":82,\"sw\":58,\"nw\":88}","pass_time":"2024-07-17T18:00:00"},{"lon":122.8,"lat":19,"wind_speed":26,"wind_grade":8,"pressure":993,"move_speed":21.8,"move_dir":"北","strong":"STS","circle7":"{\"ne\":95,\"se\":72,\"sw\":50,\"nw\":76}","pass_time":"2024-07-18T00:00:00"},{"lon":121.8,"lat":19.8,"wind_speed":23,"wind_grade":7,"pressure":998,"move_speed":20.5,"move_dir":"北北东","strong":"TS","circle7":"{\"ne\":80,\"se\":60,\"sw\":42,\"nw\":64}","pass_time":"2024-07-18T06:00:00"},{"lon":121,"lat":20.5,"wind_speed":20,"wind_grade":6,"pressure":1002,"move_speed":19.2,"move_dir":"北东","strong":"TS","circle7":"{\"ne\":68,\"se\":50,\"sw\":35,\"nw\":55}","pass_time":"2024-07-18T12:00:00"},{"lon":120.5,"lat":21.2,"wind_speed":18,"wind_grade":6,"pressure":1005,"move_speed":17.5,"move_dir":"东","strong":"TS","circle7":"{\"ne\":58,\"se\":42,\"sw\":30,\"nw\":48}","pass_time":"2024-07-18T18:00:00"},{"lon":120.3,"lat":21.8,"wind_speed":15,"wind_grade":5,"pressure":1008,"move_speed":15.2,"move_dir":"东","strong":"TD","circle7":"{\"ne\":48,\"se\":35,\"sw\":25,\"nw\":40}","pass_time":"2024-07-19T00:00:00"},{"lon":120.2,"lat":22.3,"wind_speed":13,"wind_grade":4,"pressure":1010,"move_speed":12.8,"move_dir":"东","strong":"TD","pass_time":"2024-07-19T06:00:00"}]},{"info":{"tfbh":"202403","name":"格美","name_en":"GAEMI","year":2024,"is_active":true,"start_time":"2024-07-15T00:00:00","end_time":null,"min_pressure":915,"max_wind_speed":62,"landfall_count":1},"live_points":[{"lon":141.81,"lat":11.38,"wind_speed":14,"wind_grade":4,"pressure":1011.6,"move_speed":19.9,"move_dir":"西","strong":"TD","circle7":"{\"ne\":60,\"se\":44,\"sw\":38,\"nw\":48}","pass_time":"2024-07-15T00:00:00"},{"lon":140.2,"lat":12,"wind_speed":22,"wind_grade":7,"pressure":998,"move_speed":21,"move_dir":"西北西","strong":"TS","circle7":"{\"ne\":85,\"se\":62,\"sw\":46,\"nw\":68}","pass_time":"2024-07-15T06:00:00"},{"lon":138.4,"lat":12.7,"wind_speed":30,"wind_grade":10,"pressure":985,"move_speed":21.5,"move_dir":"西北","strong":"STS","circle7":"{\"ne\":120,\"se\":90,\"sw\":64,\"nw\":96}","pass_time":"2024-07-15T12:00:00"},{"lon":136.5,"lat":13.5,"wind_speed":40,"wind_grade":13,"pressure":968,"move_speed":22,"move_dir":"西北","strong":"STY","circle7":"{\"ne\":160,\"se\":120,\"sw\":86,\"nw\":128}","circle10":"{\"ne\":75,\"se\":55,\"sw\":38,\"nw\":60}","pass_time":"2024-07-15T18:00:00"},{"lon":134.5,"lat":14.4,"wind_speed":50,"wind_grade":16,"pressure":945,"move_speed":22.8,"move_dir":"西北","strong":"SuperTY","circle7":"{\"ne\":200,\"se\":150,\"sw\":108,\"nw\":160}","circle10":"{\"ne\":95,\"se\":72,\"sw\":52,\"nw\":76}","circle12":"{\"ne\":45,\"se\":32,\"sw\":22,\"nw\":36}","pass_time":"2024-07-16T00:00:00"},{"lon":132.5,"lat":15.3,"wind_speed":58,"wind_grade":18,"pressure":920,"move_speed":23.5,"move_dir":"西北","strong":"SuperTY","circle7":"{\"ne\":220,\"se\":168,\"sw\":120,\"nw\":176}","circle10":"{\"ne\":105,\"se\":80,\"sw\":58,\"nw\":84}","circle12":"{\"ne\":52,\"se\":38,\"sw\":28,\"nw\":42}","pass_time":"2024-07-16T06:00:00"},{"lon":130.5,"lat":16.2,"wind_speed":62,"wind_grade":19,"pressure":915,"move_speed":24,"move_dir":"西北北","strong":"SuperTY","circle7":"{\"ne\":230,\"se\":175,\"sw\":128,\"nw\":185}","circle10":"{\"ne\":112,\"se\":85,\"sw\":62,\"nw\":90}","circle12":"{\"ne\":58,\"se\":42,\"sw\":30,\"nw\":46}","pass_time":"2024-07-16T12:00:00"},{"lon":128.5,"lat":17.2,"wind_speed":58,"wind_grade":18,"pressure":922,"move_speed":24.5,"move_dir":"北北西","strong":"SuperTY","circle7":"{\"ne\":215,\"se\":165,\"sw\":118,\"nw\":172}","circle10":"{\"ne\":100,\"se\":78,\"sw\":55,\"nw\":82}","circle12":"{\"ne\":48,\"se\":36,\"sw\":25,\"nw\":38}","pass_time":"2024-07-16T18:00:00"},{"lon":126.5,"lat":18.2,"wind_speed":52,"wind_grade":17,"pressure":935,"move_speed":25,"move_dir":"北北西","strong":"SuperTY","circle7":"{\"ne\":200,\"se\":152,\"sw\":108,\"nw\":158}","circle10":"{\"ne\":90,\"se\":70,\"sw\":50,\"nw\":74}","circle12":"{\"ne\":40,\"se\":30,\"sw\":20,\"nw\":32}","pass_time":"2024-07-17T00:00:00"},{"lon":124.8,"lat":19.2,"wind_speed":46,"wind_grade":15,"pressure":948,"move_speed":24.2,"move_dir":"北","strong":"STY","circle7":"{\"ne\":180,\"se\":138,\"sw\":98,\"nw\":142}","circle10":"{\"ne\":80,\"se\":62,\"sw\":44,\"nw\":66}","pass_time":"2024-07-17T06:00:00"},{"lon":123.3,"lat":20.3,"wind_speed":40,"wind_grade":13,"pressure":960,"move_speed":23,"move_dir":"北","strong":"STY","circle7":"{\"ne\":160,\"se\":122,\"sw\":88,\"nw\":126}","circle10":"{\"ne\":72,\"se\":55,\"sw\":38,\"nw\":60}","pass_time":"2024-07-17T12:00:00"},{"lon":122,"lat":21.3,"wind_speed":35,"wind_grade":11,"pressure":975,"move_speed":21,"move_dir":"北","strong":"TY","circle7":"{\"ne\":140,\"se\":105,\"sw\":76,\"nw\":110}","pass_time":"2024-07-17T18:00:00"},{"lon":120.8,"lat":22.2,"wind_speed":30,"wind_grade":10,"pressure":988,"move_speed":18.5,"move_dir":"北北东","strong":"STS","circle7":"{\"ne\":115,\"se\":88,\"sw\":62,\"nw\":92}","pass_time":"2024-07-18T00:00:00"},{"lon":120,"lat":23,"wind_speed":25,"wind_grade":8,"pressure":996,"move_speed":15,"move_dir":"东","strong":"STS","circle7":"{\"ne\":95,\"se\":72,\"sw\":52,\"nw\":76}","pass_time":"2024-07-18T06:00:00"},{"lon":119.5,"lat":23.5,"wind_speed":20,"wind_grade":6,"pressure":1003,"move_speed":12,"move_dir":"东","strong":"TS","circle7":"{\"ne\":72,\"se\":55,\"sw\":38,\"nw\":58}","pass_time":"2024-07-18T12:00:00"}]}]};
+
+const LEGENDS = [
+  { code: "TD", label: "热带低压", color: "#00ff00" },
+  { code: "TS", label: "热带风暴", color: "#00bfff" },
+  { code: "STS", label: "强热带风暴", color: "#ffff00" },
+  { code: "TY", label: "台风", color: "#ff9900" },
+  { code: "STY", label: "强台风", color: "#ff3300" },
+  { code: "SuperTY", label: "超强台风", color: "#cc00ff" }
+];
+
+const FORECAST_ORGS = [
+  { code: "CMA", name: "中国", color: "#e5000e" },
+  { code: "JMA", name: "日本", color: "#1a73e8" },
+  { code: "JTWC", name: "JTWC", color: "#3187d6" }
+];
+
+let selectedTfbh = null;
+let animFrame = 0;
+let animTimer = null;
+let isPlaying = false;
+
+// ============================================================
+// 初始化
+// ============================================================
+window.addEventListener('load', () => {
+  renderLegend();
+  renderTyphoonList();
+  drawMap();
+  window.addEventListener('resize', drawMap);
+});
+
+// ============================================================
+// 图例
+// ============================================================
+function renderLegend() {
+  const el = document.getElementById('legend-panel');
+  el.innerHTML = '<div class="legend-title">强度图例</div>' +
+    LEGENDS.map(l => `<div class="legend-row"><span class="legend-dot" style="background:${l.color}"></span>${l.label}</div>`).join('') +
+    '<div style="margin-top:8px;border-top:1px solid #2b3a4e;padding-top:8px">' +
+    '<div class="legend-row"><span style="width:20px;height:2px;background:#1E90FF;display:inline-block;border-top:2px dashed #1E90FF"></span>24h警戒线</div>' +
+    '<div class="legend-row"><span style="width:20px;height:2px;background:#FFD700;display:inline-block;border-top:2px dashed #FFD700"></span>48h警戒线</div>' +
+    '</div>';
+}
+
+// ============================================================
+// 台风列表
+// ============================================================
+function renderTyphoonList() {
+  const container = document.getElementById('typhoon-list');
+  const allTyphoons = MOCK_DATA.typhoons;
+
+  // 填充年份选择
+  const years = [...new Set(allTyphoons.map(t => t.info.year))].sort((a,b) => b-a);
+  const yearSelect = document.getElementById('year-select');
+  years.forEach(y => { const opt = document.createElement('option'); opt.value = y; opt.textContent = y; yearSelect.appendChild(opt); });
+
+  container.innerHTML = allTyphoons.map(t => {
+    const info = t.info;
+    const points = t.live_points;
+    const latest = points[points.length - 1];
+    const activeCount = allTyphoons.filter(t => t.info.is_active).length;
+    document.getElementById('active-badge').textContent = activeCount + ' 个活跃台风';
+
+    return `<div class="typhoon-item ${info.tfbh === selectedTfbh ? 'selected' : ''}" onclick="selectTyphoon('${info.tfbh}')">
+      <div class="name">${info.tfbh} ${info.name} <span class="badge ${info.is_active ? 'badge-active' : 'badge-ended'}">${info.is_active ? '活跃' : '已消亡'}</span></div>
+      <div class="meta">
+        <span>${info.name_en}</span>
+        <span>${latest ? latest.strong : '-'}</span>
+        <span>${latest ? latest.wind_speed + ' m/s' : '-'}</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function filterByYear(year) {
+  const items = document.querySelectorAll('.typhoon-item');
+  const typhoons = MOCK_DATA.typhoons;
+  items.forEach((item, i) => {
+    item.style.display = (!year || typhoons[i].info.year == year) ? '' : 'none';
+  });
+}
+
+// ============================================================
+// 选择台风
+// ============================================================
+function selectTyphoon(tfbh) {
+  selectedTfbh = tfbh;
+  animFrame = 0;
+  stopAnimation();
+
+  // 更新列表选中状态
+  document.querySelectorAll('.typhoon-item').forEach(el => el.classList.remove('selected'));
+  event.currentTarget.classList.add('selected');
+
+  const typhoon = MOCK_DATA.typhoons.find(t => t.info.tfbh === tfbh);
+  if (!typhoon) return;
+
+  drawMap();
+  renderInfoCard(typhoon);
+  renderDetailPanel(typhoon);
+}
+
+// ============================================================
+// Canvas 地图绘制
+// ============================================================
+function drawMap() {
+  const canvas = document.getElementById('map-canvas');
+  const rect = canvas.parentElement.getBoundingClientRect();
+  canvas.width = rect.width * window.devicePixelRatio;
+  canvas.height = rect.height * window.devicePixelRatio;
+  canvas.style.width = rect.width + 'px';
+  canvas.style.height = rect.height + 'px';
+
+  const ctx = canvas.getContext('2d');
+  ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+  const W = rect.width;
+  const H = rect.height;
+
+  // 地理范围
+  const LON_MIN = 100, LON_MAX = 150, LAT_MIN = 0, LAT_MAX = 40;
+
+  function toScreen(lon, lat) {
+    return [
+      (lon - LON_MIN) / (LON_MAX - LON_MIN) * W,
+      (1 - (lat - LAT_MIN) / (LAT_MAX - LAT_MIN)) * H
+    ];
+  }
+
+  // 海洋背景
+  ctx.fillStyle = '#0a1628';
+  ctx.fillRect(0, 0, W, H);
+
+  // 网格线
+  ctx.strokeStyle = 'rgba(65,90,119,0.15)';
+  ctx.lineWidth = 0.5;
+  for (let lon = 100; lon <= 150; lon += 5) {
+    const [x] = toScreen(lon, 0);
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+    ctx.fillStyle = '#415a77'; ctx.font = '10px sans-serif';
+    ctx.fillText(lon + '°E', x + 2, H - 4);
+  }
+  for (let lat = 0; lat <= 40; lat += 5) {
+    const [, y] = toScreen(100, lat);
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    ctx.fillStyle = '#415a77'; ctx.font = '10px sans-serif';
+    ctx.fillText(lat + '°N', 4, y - 4);
+  }
+
+  // 简化海岸线（中国东南沿海）
+  const coast = [[108,18],[109,19],[109.5,20],[110,20.5],[111,21],[112,21.5],[113,22],[114,22.5],[115.5,23.5],[117,24],[118,24.5],[119.5,25.5],[120,26],[121,28],[122,29.5],[121.5,31],[122,31.5],[121,32],[120,33.5],[119,35],[122,37],[124,39],[128,40]];
+  ctx.beginPath();
+  ctx.strokeStyle = '#415a77';
+  ctx.lineWidth = 1.5;
+  coast.forEach((c, i) => {
+    const [x, y] = toScreen(c[0], c[1]);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  // 填充陆地
+  ctx.beginPath();
+  coast.forEach((c, i) => {
+    const [x, y] = toScreen(c[0], c[1]);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.lineTo(toScreen(150, 40)[0], toScreen(150, 40)[1]);
+  ctx.lineTo(toScreen(150, 0)[0], toScreen(150, 0)[1]);
+  ctx.lineTo(toScreen(108, 0)[0], toScreen(108, 0)[1]);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(27,38,59,0.6)';
+  ctx.fill();
+
+  // 警戒线
+  ctx.setLineDash([8, 4]);
+  ctx.lineWidth = 1.5;
+
+  // 24h 警戒线
+  ctx.strokeStyle = '#1E90FF';
+  ctx.beginPath();
+  [[105,0],[119,18],[119,11],[127,11],[127,34.5],[105,34.5],[105,0]].forEach((c, i) => {
+    const [x, y] = toScreen(c[0], c[1]);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  // 48h 警戒线
+  ctx.strokeStyle = '#FFD700';
+  ctx.beginPath();
+  [[132,34],[132,22],[120,22],[120,0],[105,0]].forEach((c, i) => {
+    const [x, y] = toScreen(c[0], c[1]);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  ctx.setLineDash([]);
+
+  // 警戒线标签
+  ctx.font = '11px sans-serif';
+  ctx.fillStyle = '#1E90FF';
+  const [l24x, l24y] = toScreen(127, 22);
+  ctx.fillText('24h警戒线', l24x - 55, l24y);
+  ctx.fillStyle = '#FFD700';
+  const [l48x, l48y] = toScreen(132, 16);
+  ctx.fillText('48h警戒线', l48x - 55, l48y);
+
+  // 绘制所有台风路径
+  MOCK_DATA.typhoons.forEach(typhoon => {
+    const points = typhoon.live_points;
+    const isSelected = typhoon.info.tfbh === selectedTfbh;
+    const alpha = isSelected ? 1 : 0.3;
+
+    // 路径线
+    if (points.length > 1) {
+      ctx.beginPath();
+      ctx.strokeStyle = isSelected ? '#ff6b6b' : `rgba(255,107,107,${alpha})`;
+      ctx.lineWidth = isSelected ? 2.5 : 1;
+      points.forEach((p, i) => {
+        const [x, y] = toScreen(p.lon, p.lat);
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+
+    // 路径点
+    if (isSelected) {
+      points.forEach((p, i) => {
+        const [x, y] = toScreen(p.lon, p.lat);
+        const legend = LEGENDS.find(l => l.code === p.strong) || { color: '#999' };
+
+        // 风圈
+        if (p.circle7) {
+          try {
+            const c7 = JSON.parse(p.circle7);
+            const avgR = ((c7.ne + c7.se + c7.sw + c7.nw) / 4) / 111 * W / (LON_MAX - LON_MIN);
+            if (avgR > 3) {
+              ctx.beginPath();
+              ctx.arc(x, y, avgR, 0, Math.PI * 2);
+              ctx.fillStyle = 'rgba(0,191,255,0.12)';
+              ctx.fill();
+              ctx.strokeStyle = 'rgba(0,191,255,0.3)';
+              ctx.lineWidth = 0.5;
+              ctx.stroke();
+            }
+          } catch(e) {}
+        }
+
+        ctx.beginPath();
+        ctx.arc(x, y, 5, 0, Math.PI * 2);
+        ctx.fillStyle = legend.color;
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      });
+
+      // 起始点标记
+      if (points.length > 0) {
+        const [sx, sy] = toScreen(points[0].lon, points[0].lat);
+        ctx.beginPath(); ctx.arc(sx, sy, 8, 0, Math.PI * 2);
+        ctx.strokeStyle = '#4cc9f0'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = '#4cc9f0'; ctx.font = 'bold 10px sans-serif';
+        ctx.fillText('起始', sx + 10, sy + 4);
+      }
+
+      // 最新点高亮
+      if (points.length > 0) {
+        const last = points[points.length - 1];
+        const [lx, ly] = toScreen(last.lon, last.lat);
+        ctx.beginPath(); ctx.arc(lx, ly, 10, 0, Math.PI * 2);
+        ctx.strokeStyle = '#ef233c'; ctx.lineWidth = 2; ctx.stroke();
+
+        // 台风名称标注
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.fillText(typhoon.info.name, lx + 14, ly - 4);
+        ctx.font = '11px sans-serif';
+        ctx.fillStyle = '#8d99ae';
+        ctx.fillText(last.strong + ' ' + last.wind_speed + 'm/s', lx + 14, ly + 12);
+      }
+    } else {
+      // 非选中台风只画首尾点
+      if (points.length > 0) {
+        const last = points[points.length - 1];
+        const [lx, ly] = toScreen(last.lon, last.lat);
+        ctx.beginPath(); ctx.arc(lx, ly, 4, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,107,107,0.5)'; ctx.fill();
+        ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+        ctx.font = '10px sans-serif';
+        ctx.fillText(typhoon.info.name, lx + 8, ly + 4);
+      }
+    }
+  });
+}
+
+// ============================================================
+// 台风信息卡片
+// ============================================================
+function renderInfoCard(typhoon) {
+  const info = typhoon.info;
+  const points = typhoon.live_points;
+  const latest = points[points.length - 1];
+
+  const card = document.getElementById('info-card');
+  card.style.display = 'block';
+  card.innerHTML = `
+    <h3>${info.name} (${info.name_en}) <span class="badge ${info.is_active ? 'badge-active' : 'badge-ended'}">${info.is_active ? '活跃' : '已消亡'}</span></h3>
+    <div class="info-row"><span>编号</span>${info.tfbh}</div>
+    <div class="info-row"><span>生成时间</span>${info.start_time?.slice(0,10) || '-'}</div>
+    <div class="info-row"><span>消亡时间</span>${info.end_time?.slice(0,10) || '-'}</div>
+    <div class="info-row"><span>最低气压</span>${info.min_pressure || '-'} hPa</div>
+    <div class="info-row"><span>最大风速</span>${info.max_wind_speed || '-'} m/s</div>
+    <div class="info-row"><span>最新强度</span><span style="color:${(LEGENDS.find(l => l.code === latest?.strong) || {}).color || '#fff'}">${latest?.strong || '-'}</span></div>
+    <div class="info-row"><span>登陆次数</span>${info.landfall_count}</div>
+  `;
+}
+
+// ============================================================
+// 详情面板
+// ============================================================
+function renderDetailPanel(typhoon) {
+  const panel = document.getElementById('detail-panel');
+  const points = typhoon.live_points;
+
+  panel.innerHTML = `
+    <div class="detail-header">${typhoon.info.name} 实况路径 (${points.length} 点)</div>
+
+    <div class="anim-controls">
+      <button onclick="toggleAnimation()" id="btn-play">▶ 播放</button>
+      <button onclick="resetAnimation()">⟲ 重置</button>
+      <input type="range" class="anim-progress" min="0" max="${points.length - 1}" value="0" oninput="seekFrame(this.value)">
+      <select onchange="setAnimSpeed(this.value)" style="background:#0d1b2a;color:#e0e1dd;border:1px solid #415a77;border-radius:4px;padding:2px 6px;font-size:12px;">
+        <option value="1">1x</option><option value="2">2x</option><option value="4">4x</option>
+      </select>
+    </div>
+
+    <div class="org-filters">
+      ${FORECAST_ORGS.map(o => `<div class="org-filter active"><span class="org-dot" style="background:${o.color}"></span>${o.name}</div>`).join('')}
+    </div>
+
+    <div class="detail-section">
+      <h4>路径时序</h4>
+      <table class="point-table">
+        <thead><tr><th>时间</th><th>强度</th><th>风速</th><th>气压</th></tr></thead>
+        <tbody>
+          ${points.map((p, i) => `<tr onclick="highlightPoint(${i})" style="cursor:pointer">
+            <td>${p.pass_time?.slice(5,16) || '-'}</td>
+            <td style="color:${(LEGENDS.find(l => l.code === p.strong) || {}).color || '#fff'}">${p.strong}</td>
+            <td>${p.wind_speed || '-'} m/s</td>
+            <td>${p.pressure || '-'} hPa</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="detail-section">
+      <h4>风速 / 气压变化</h4>
+      <div id="wp-chart" class="chart-container"></div>
+    </div>
+  `;
+
+  // 绘制 ECharts
+  setTimeout(() => {
+    const chartEl = document.getElementById('wp-chart');
+    if (chartEl && typeof echarts !== 'undefined') {
+      const chart = echarts.init(chartEl, 'dark');
+      chart.setOption({
+        backgroundColor: 'transparent',
+        grid: { left: 45, right: 45, bottom: 25, top: 30 },
+        tooltip: { trigger: 'axis' },
+        xAxis: { type: 'category', data: points.map(p => p.pass_time?.slice(5,10) || ''), axisLabel: { fontSize: 9 } },
+        yAxis: [
+          { type: 'value', name: '风速', axisLabel: { fontSize: 9 }, nameTextStyle: { fontSize: 9 } },
+          { type: 'value', name: '气压', inverse: true, axisLabel: { fontSize: 9 }, nameTextStyle: { fontSize: 9 } }
+        ],
+        series: [
+          { name: '风速', type: 'line', data: points.map(p => p.wind_speed), smooth: true, lineStyle: { color: '#ff6b6b', width: 2 }, itemStyle: { color: '#ff6b6b' }, symbolSize: 4 },
+          { name: '气压', type: 'line', yAxisIndex: 1, data: points.map(p => p.pressure), smooth: true, lineStyle: { color: '#4ecdc4', width: 2 }, itemStyle: { color: '#4ecdc4' }, symbolSize: 4 }
+        ]
+      });
+    }
+  }, 100);
+}
+
+// ============================================================
+// 动画
+// ============================================================
+let animSpeed = 1;
+
+function toggleAnimation() {
+  if (isPlaying) {
+    stopAnimation();
+  } else {
+    startAnimation();
+  }
+}
+
+function startAnimation() {
+  if (!selectedTfbh) return;
+  isPlaying = true;
+  const btn = document.getElementById('btn-play');
+  if (btn) btn.textContent = '⏸ 暂停';
+
+  const typhoon = MOCK_DATA.typhoons.find(t => t.info.tfbh === selectedTfbh);
+  if (!typhoon) return;
+
+  animTimer = setInterval(() => {
+    animFrame++;
+    if (animFrame >= typhoon.live_points.length) {
+      stopAnimation();
+      return;
+    }
+    // 更新进度条
+    const slider = document.querySelector('.anim-progress');
+    if (slider) slider.value = animFrame;
+    // 重绘地图高亮当前帧
+    highlightPoint(animFrame);
+  }, 500 / animSpeed);
+}
+
+function stopAnimation() {
+  isPlaying = false;
+  if (animTimer) { clearInterval(animTimer); animTimer = null; }
+  const btn = document.getElementById('btn-play');
+  if (btn) btn.textContent = '▶ 播放';
+}
+
+function resetAnimation() {
+  stopAnimation();
+  animFrame = 0;
+  const slider = document.querySelector('.anim-progress');
+  if (slider) slider.value = 0;
+  drawMap();
+}
+
+function seekFrame(index) {
+  animFrame = parseInt(index);
+  highlightPoint(animFrame);
+}
+
+function setAnimSpeed(s) {
+  animSpeed = parseInt(s);
+  if (isPlaying) {
+    stopAnimation();
+    startAnimation();
+  }
+}
+
+function highlightPoint(index) {
+  if (!selectedTfbh) return;
+  const typhoon = MOCK_DATA.typhoons.find(t => t.info.tfbh === selectedTfbh);
+  if (!typhoon || index >= typhoon.live_points.length) return;
+
+  const point = typhoon.live_points[index];
+  // 在 canvas 上高亮该点
+  drawMap();
+  const canvas = document.getElementById('map-canvas');
+  const ctx = canvas.getContext('2d');
+  const rect = canvas.parentElement.getBoundingClientRect();
+  const W = rect.width, H = rect.height;
+  const LON_MIN = 100, LON_MAX = 150, LAT_MIN = 0, LAT_MAX = 40;
+  const [x, y] = [(point.lon - LON_MIN) / (LON_MAX - LON_MIN) * W, (1 - (point.lat - LAT_MIN) / (LAT_MAX - LAT_MIN)) * H];
+
+  // 高亮圈
+  ctx.beginPath(); ctx.arc(x, y, 14, 0, Math.PI * 2);
+  ctx.strokeStyle = '#4cc9f0'; ctx.lineWidth = 2; ctx.stroke();
+
+  // 详情文字
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 11px sans-serif';
+  ctx.fillText(`${point.pass_time?.slice(5,16)}`, x + 18, y - 6);
+  ctx.fillStyle = '#8d99ae'; ctx.font = '10px sans-serif';
+  ctx.fillText(`${point.strong} ${point.wind_speed}m/s ${point.pressure}hPa`, x + 18, y + 8);
+}
+
+function switchTab(tab) {
+  document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+  event.currentTarget.classList.add('active');
+  // 这里可以扩展为切换不同页面
+}
+</script>
+</body>
+</html>
